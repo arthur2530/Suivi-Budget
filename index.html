@@ -7,7 +7,11 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Budget" />
     <meta name="theme-color" content="#4f46e5" />
-    <link rel="apple-touch-icon" href="icon.png" />
+    <!-- Icône de l'app sur l'écran d'accueil iPhone : image carrée (idéalement 180x180
+         ou plus) nommée icon.jpg, déposée à côté de ce fichier sur GitHub.
+         Tant que ce fichier est absent, iOS utilise une capture de la page comme icône. -->
+    <link rel="apple-touch-icon" href="icon.jpg" />
+    <link rel="icon" href="icon.jpg" />
     <title>Suivi Budget Mensuel</title>
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -66,7 +70,11 @@
       .hist .lab { font-size: 14px; font-weight: 600; }
       .hist .meta { font-size: 11px; color: #9ca3af; margin-top: 2px; }
       .hist .amt { font-size: 14px; font-weight: 700; }
-      .partcell { font-size: 10px; color: #9ca3af; width: 118px; }
+      .partcell { font-size: 10px; color: #9ca3af; flex: 1; min-width: 0; text-align: right; }
+      /* Poste de vie commune : empilé sur deux lignes pour que le libellé
+         garde toute la largeur sur petit écran. */
+      .poste { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid #f1f2f4; }
+      .poste:last-child { border-bottom: none; }
       .sec { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
       .sec .tot { font-weight: 500; }
       .addbtn { margin-top: 8px; }
@@ -205,14 +213,20 @@
           '<p class="muted" style="margin:6px 0 12px">Total <b data-k="com-tot"></b> · Arthur fournit <b class="a" data-k="com-a"></b> · Éléa fournit <b class="e" data-k="com-e"></b></p><div class="col">';
         if (!state.commune.length) html += '<p class="muted">Aucun poste de vie commune.</p>';
         state.commune.forEach(function (f) {
-          html += '<div class="row">' +
-            '<input class="grow" data-cle="commune" data-id="' + f.id + '" data-ch="label" value="' + esc(f.label) + '" />' +
-            '<input class="num" type="number" inputmode="decimal" data-cle="commune" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
-            '<select class="mode" data-cle="commune" data-id="' + f.id + '" data-ch="mode">' +
-              '<option value="moitie"' + (f.mode !== "prorata" ? " selected" : "") + '>50/50</option>' +
-              '<option value="prorata"' + (f.mode === "prorata" ? " selected" : "") + '>Prorata salaires</option></select>' +
-            '<span class="partcell" data-part="' + f.id + '"></span>' +
-            '<button class="del" data-del="commune" data-id="' + f.id + '">✕</button></div>';
+          html += '<div class="poste">' +
+            '<div class="row">' +
+              '<input class="grow" data-cle="commune" data-id="' + f.id + '" data-ch="label" placeholder="Ex : Loyer" value="' + esc(f.label) + '" />' +
+              '<button class="del" data-del="commune" data-id="' + f.id + '">✕</button>' +
+            "</div>" +
+            '<div class="row">' +
+              '<input class="num" type="number" inputmode="decimal" data-cle="commune" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
+              '<select class="mode" data-cle="commune" data-id="' + f.id + '" data-ch="mode">' +
+                '<option value="moitie"' + (f.mode !== "prorata" ? " selected" : "") + '>50/50</option>' +
+                '<option value="prorata"' + (f.mode === "prorata" ? " selected" : "") + '>Prorata</option>' +
+              "</select>" +
+              '<span class="partcell" data-part="' + f.id + '"></span>' +
+            "</div>" +
+          "</div>";
         });
         html += '</div><button class="linkbtn addbtn a" data-add="commune">+ Ajouter un poste de vie commune</button></div>';
 

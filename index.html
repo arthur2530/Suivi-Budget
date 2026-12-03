@@ -7,11 +7,13 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Budget" />
     <meta name="theme-color" content="#4f46e5" />
-    <!-- Icône de l'app sur l'écran d'accueil iPhone : image carrée (idéalement 180x180
-         ou plus) nommée icon.PNG, déposée à côté de ce fichier sur GitHub.
-         Tant que ce fichier est absent, iOS utilise une capture de la page comme icône. -->
+    <!-- Icône de l'app sur l'écran d'accueil iPhone : image carrée PNG nommée
+         icon.PNG (majuscules respectées, GitHub est sensible à la casse),
+         déposée à côté de ce fichier sur GitHub. -->
     <link rel="apple-touch-icon" href="icon.PNG" />
     <link rel="icon" href="icon.PNG" />
+    <!-- Manifeste PWA : décrit l'app pour l'installation (macOS : "Ajouter au Dock"). -->
+    <link rel="manifest" href="manifest.json" />
     <title>Suivi Budget Mensuel</title>
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -23,14 +25,14 @@
       body { padding: 16px; padding-bottom: 40px; }
       .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
       h1 { font-size: 22px; font-weight: 800; }
-      .sub { font-size: 12px; color: #6b7280; margin-top: 2px; }
+      .sub { font-size: 12px; color: #6b7280; margin-top: 2px; line-height: 1.4; }
       h2 { font-size: 16px; font-weight: 700; }
       .card { background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.05); border: 1px solid #f0f0f0; }
       .muted { color: #9ca3af; font-size: 12px; }
       .row { display: flex; align-items: center; gap: 8px; }
       .col { display: flex; flex-direction: column; gap: 8px; }
       input, select {
-        border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 10px; font-size: 15px;
+        border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 10px; font-size: 16px;
         background: #fff; color: #111827; font-family: inherit; min-width: 0;
       }
       input:focus, select:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,.15); }
@@ -54,7 +56,12 @@
       .synth.e { background: #fdf2f8; border-color: #fbcfe8; }
       .synth h3 { font-size: 14px; font-weight: 800; }
       .synth .salaire { font-size: 11px; color: #4b5563; }
+      /* Montants sur une seule ligne : le libellé peut être tronqué avec des points
+         de suspension, mais le "− 1 234,56 €" ne passe jamais sous le signe moins. */
       .line { display: flex; justify-content: space-between; font-size: 12px; color: #4b5563; padding: 2px 0; }
+      .line span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .line span:last-child { white-space: nowrap; flex-shrink: 0; }
+      .salaire b { white-space: nowrap; }
       .reste { border-top: 1px solid #e5e7eb; margin-top: 8px; padding-top: 8px; }
       .reste .lab { font-size: 11px; color: #6b7280; }
       .reste .val { font-size: 19px; font-weight: 800; }
@@ -69,7 +76,7 @@
       .hist .item:last-child { border-bottom: none; }
       .hist .lab { font-size: 14px; font-weight: 600; }
       .hist .meta { font-size: 11px; color: #9ca3af; margin-top: 2px; }
-      .hist .amt { font-size: 14px; font-weight: 700; }
+      .hist .amt { font-size: 14px; font-weight: 700; white-space: nowrap; }
       .partcell { font-size: 10px; color: #9ca3af; flex: 1; min-width: 0; text-align: right; }
       /* Poste de vie commune : empilé sur deux lignes pour que le libellé
          garde toute la largeur sur petit écran. */
@@ -81,17 +88,30 @@
       .form { display: flex; flex-wrap: wrap; gap: 8px; }
       .reset { background: none; border: none; font-size: 12px; color: #9ca3af; text-decoration: underline; cursor: pointer; align-self: center; font-family: inherit; }
       .reset:active { color: #ef4444; }
+      /* Boutons de sauvegarde (export / import). */
+      .btn2 { border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; background: #eef2ff; color: #4338ca; text-decoration: none; text-align: center; flex: 1; }
+      .btn2:active { background: #4f46e5; color: #fff; }
+      .btns2 { display: flex; gap: 8px; margin-top: 10px; }
+      /* Barre de navigation entre les mois. */
+      .moisbar { display: flex; align-items: center; justify-content: center; gap: 10px; }
+      .navbtn { border: none; background: #eef2ff; color: #4f46e5; width: 38px; height: 38px; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer; font-family: inherit; flex-shrink: 0; }
+      .navbtn:active { background: #4f46e5; color: #fff; }
+      select.moissel { font-weight: 700; }
     </style>
   </head>
   <body>
     <div class="wrap" id="app"></div>
     <script>
       // ===== Sauvegarde =====
+      // v3 : structure multi-mois. v2 : version à deux profils. v1 : version mono-profil.
+      // Les anciennes clés sont conservées uniquement pour migrer les données existantes.
+      var K3 = "suivi-budget-arthur-v3";
       var K2 = "suivi-budget-arthur-v2";
       var K1 = "suivi-budget-arthur-v1";
 
+      // Contenu d'UN mois (le même modèle est dupliqué pour chaque nouveau mois).
       var def = {
-        revenus: { arthur: 3500, elea: 3500 },
+        revenus: { arthur: 3000, elea: 2500 },
         commune: [
           { id: "loyer", label: "Loyer", montant: 950, mode: "moitie" },
           { id: "charges", label: "Charges fixes (électricité, internet, assurances…)", montant: 250, mode: "prorata" }
@@ -101,7 +121,26 @@
         depenses: []
       };
 
-      // Migration de l'ancienne version mono-profil vers la structure à deux profils.
+      // ===== Mois =====
+      // Clé du mois courant au format "AAAA-MM" (ex : "2026-12").
+      function moisCourant() {
+        var d = new Date();
+        return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+      }
+      // Décale une clé de mois de "delta" mois (gère les changements d'année).
+      function decalerMois(key, delta) {
+        var p = key.split("-");
+        var d = new Date(+p[0], +p[1] - 1 + delta, 1);
+        return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+      }
+      // Libellé lisible d'une clé ("2026-12" -> "Décembre 2026").
+      function libMois(key) {
+        var p = key.split("-");
+        var s = new Date(+p[0], +p[1] - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+        return s.charAt(0).toUpperCase() + s.slice(1);
+      }
+
+      // Migration de la toute première version (un seul salaire) vers un mois deux-profils.
       function migrateV1(old) {
         var fixes = old.fixes || [], commune = [], perso = [], epargne = [];
         fixes.forEach(function (f) {
@@ -117,32 +156,43 @@
         };
       }
 
+      // Charge l'état complet : d'abord la v3 (multi-mois), sinon on migre v2 ou v1
+      // dans le mois courant, sinon valeurs par défaut.
       function load() {
         try {
-          var r2 = localStorage.getItem(K2); if (r2) return JSON.parse(r2);
-          var r1 = localStorage.getItem(K1); if (r1) return migrateV1(JSON.parse(r1));
+          var r3 = localStorage.getItem(K3);
+          if (r3) { var p = JSON.parse(r3); if (p && p.mois && p.courant) return p; }
+          var r2 = localStorage.getItem(K2);
+          if (r2) return { courant: moisCourant(), mois: (function () { var o = {}; o[moisCourant()] = JSON.parse(r2); return o; })() };
+          var r1 = localStorage.getItem(K1);
+          if (r1) return { courant: moisCourant(), mois: (function () { var o = {}; o[moisCourant()] = migrateV1(JSON.parse(r1)); return o; })() };
         } catch (e) {}
-        return JSON.parse(JSON.stringify(def));
+        return { courant: moisCourant(), mois: (function () { var o = {}; o[moisCourant()] = JSON.parse(JSON.stringify(def)); return o; })() };
       }
 
       var state = load();
+      // Données du mois affiché.
+      function cur() { return state.mois[state.courant]; }
       var form = { profil: "arthur", semaine: "S1", label: "", montant: "" };
 
-      // ===== Calculs =====
+      // ===== Calculs (pour le mois affiché) =====
       function compute() {
-        var sal = { arthur: +state.revenus.arthur || 0, elea: +state.revenus.elea || 0 };
+        var M = cur();
+        var sal = { arthur: +M.revenus.arthur || 0, elea: +M.revenus.elea || 0 };
         var tot = sal.arthur + sal.elea;
+        // Répartition d'un poste de vie commune : 50/50 ou prorata des salaires
+        // (50/50 par sécurité si la somme des salaires est nulle).
         function partItem(f, p) {
           var m = +f.montant || 0;
           if (f.mode !== "prorata" || tot <= 0) return m / 2;
           return (m * sal[p]) / tot;
         }
-        var commune = state.commune.reduce(function (s, f) { return s + (+f.montant || 0); }, 0);
-        function partC(p) { return state.commune.reduce(function (s, f) { return s + partItem(f, p); }, 0); }
-        function perso(p) { return state.perso.filter(function (f) { return f.profil === p; }).reduce(function (s, f) { return s + (+f.montant || 0); }, 0); }
-        function ep(p) { return state.epargne.filter(function (f) { return f.profil === p; }).reduce(function (s, f) { return s + (+f.montant || 0); }, 0); }
-        function dep(p) { return state.depenses.filter(function (d) { return d.profil === p; }).reduce(function (s, d) { return s + (+d.montant || 0); }, 0); }
-        function depSem(p, w) { return state.depenses.filter(function (d) { return d.profil === p && d.semaine === w; }).reduce(function (s, d) { return s + (+d.montant || 0); }, 0); }
+        var commune = M.commune.reduce(function (s, f) { return s + (+f.montant || 0); }, 0);
+        function partC(p) { return M.commune.reduce(function (s, f) { return s + partItem(f, p); }, 0); }
+        function perso(p) { return M.perso.filter(function (f) { return f.profil === p; }).reduce(function (s, f) { return s + (+f.montant || 0); }, 0); }
+        function ep(p) { return M.epargne.filter(function (f) { return f.profil === p; }).reduce(function (s, f) { return s + (+f.montant || 0); }, 0); }
+        function dep(p) { return M.depenses.filter(function (d) { return d.profil === p; }).reduce(function (s, d) { return s + (+d.montant || 0); }, 0); }
+        function depSem(p, w) { return M.depenses.filter(function (d) { return d.profil === p && d.semaine === w; }).reduce(function (s, d) { return s + (+d.montant || 0); }, 0); }
         function reste(p) { return sal[p] - partC(p) - perso(p) - ep(p) - dep(p); }
         return { sal: sal, tot: tot, partItem: partItem, commune: commune, partC: partC, perso: perso, ep: ep, dep: dep, depSem: depSem, reste: reste };
       }
@@ -157,23 +207,30 @@
         return (+n).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
       }
       function nomProfil(p) { return p === "elea" ? "Éléa" : "Arthur"; }
-      function moisLabel(d) {
+      // Date d'une dépense au format lisible (ex : "3 décembre").
+      function jourLabel(d) {
         return new Date(d + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
       }
       function uid() { return Date.now() + Math.floor(Math.random() * 1000); }
 
       // ===== Rendu =====
+      // Montant : champ texte avec clavier décimal (inputmode), ce qui permet
+      // la sélection automatique du contenu, impossible sur les "number" sur iOS.
+      // La virgule française est acceptée.
+      function parseMontant(v) { return parseFloat(String(v).replace(",", ".")) || 0; }
+
       function rowPoste(f, cle, extra) {
         return '<div class="row">' +
           '<input class="grow" data-cle="' + cle + '" data-id="' + f.id + '" data-ch="label" value="' + esc(f.label) + '" />' +
-          '<input class="num" type="number" inputmode="decimal" data-cle="' + cle + '" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
+          '<input class="num" type="text" inputmode="decimal" data-cle="' + cle + '" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
           (extra || "") +
           '<button class="del" data-del="' + cle + '" data-id="' + f.id + '">✕</button>' +
         "</div>";
       }
 
       function listeProfil(cle, p) {
-        var liste = state[cle].filter(function (f) { return f.profil === p; });
+        var M = cur();
+        var liste = M[cle].filter(function (f) { return f.profil === p; });
         var total = liste.reduce(function (s, f) { return s + (+f.montant || 0); }, 0);
         var html = '<p class="sec ' + p + '">' + nomProfil(p) + ' <span class="tot">· ' + eur(total) + "</span></p><div class='col'>";
         if (!liste.length) html += '<p class="muted">Aucun poste.</p>';
@@ -183,17 +240,28 @@
       }
 
       function render() {
+        var M = cur();
         var c = compute();
         var weeks = ["S1", "S2", "S3", "S4", "S5"];
         var html = "";
 
         html += "<div><h1>Suivi budget mensuel</h1><p class='sub'>Vos données sont enregistrées automatiquement sur l'appareil.</p></div>";
 
+        // Navigation entre les mois : les charges fixes sont conservées en
+        // changeant de mois, seules les dépenses variables repartent à zéro.
+        var cles = Object.keys(state.mois).sort();
+        html += '<div class="card moisbar">' +
+          '<button class="navbtn" id="m-prec">‹</button>' +
+          '<select class="moissel" id="m-courant">' +
+            cles.map(function (k) { return '<option value="' + k + '"' + (k === state.courant ? " selected" : "") + ">" + libMois(k) + "</option>"; }).join("") +
+          "</select>" +
+          '<button class="navbtn" id="m-suiv">›</button></div>';
+
         // Salaires
         html += '<div class="card"><h2>Salaires du mois</h2><div class="col" style="margin-top:10px">';
         ["arthur", "elea"].forEach(function (p) {
           html += '<div class="row"><span style="width:70px;font-size:14px;font-weight:600" class="' + p + '">' + nomProfil(p) + '</span>' +
-            '<input class="num" type="number" inputmode="decimal" data-sal="' + p + '" value="' + (+state.revenus[p] || 0) + '" /><span class="muted">€</span></div>';
+            '<input class="num" type="text" inputmode="decimal" data-sal="' + p + '" value="' + (+M.revenus[p] || 0) + '" /><span class="muted">€</span></div>';
         });
         html += '<p class="muted" style="padding-top:4px">Total du foyer : <b data-k="totsal"></b></p></div></div>';
 
@@ -211,15 +279,15 @@
         // Vie commune
         html += '<div class="card"><h2>Vie commune</h2>' +
           '<p class="muted" style="margin:6px 0 12px">Total <b data-k="com-tot"></b> · Arthur fournit <b class="a" data-k="com-a"></b> · Éléa fournit <b class="e" data-k="com-e"></b></p><div class="col">';
-        if (!state.commune.length) html += '<p class="muted">Aucun poste de vie commune.</p>';
-        state.commune.forEach(function (f) {
+        if (!M.commune.length) html += '<p class="muted">Aucun poste de vie commune.</p>';
+        M.commune.forEach(function (f) {
           html += '<div class="poste">' +
             '<div class="row">' +
               '<input class="grow" data-cle="commune" data-id="' + f.id + '" data-ch="label" placeholder="Ex : Loyer" value="' + esc(f.label) + '" />' +
               '<button class="del" data-del="commune" data-id="' + f.id + '">✕</button>' +
             "</div>" +
             '<div class="row">' +
-              '<input class="num" type="number" inputmode="decimal" data-cle="commune" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
+              '<input class="num" type="text" inputmode="decimal" data-cle="commune" data-id="' + f.id + '" data-ch="montant" value="' + (+f.montant || 0) + '" />' +
               '<select class="mode" data-cle="commune" data-id="' + f.id + '" data-ch="mode">' +
                 '<option value="moitie"' + (f.mode !== "prorata" ? " selected" : "") + '>50/50</option>' +
                 '<option value="prorata"' + (f.mode === "prorata" ? " selected" : "") + '>Prorata</option>' +
@@ -249,16 +317,26 @@
         }).join("") + "</div></div>";
 
         // Historique
-        html += '<div class="card"><h2>Dépenses du mois (' + state.depenses.length + ")</h2><div class='hist'>";
-        if (!state.depenses.length) html += '<p class="muted" style="padding:8px 0">Aucune dépense enregistrée pour l\'instant.</p>';
-        state.depenses.forEach(function (d) {
+        html += '<div class="card"><h2>Dépenses du mois (' + M.depenses.length + ")</h2><div class='hist'>";
+        if (!M.depenses.length) html += '<p class="muted" style="padding:8px 0">Aucune dépense enregistrée pour l\'instant.</p>';
+        M.depenses.forEach(function (d) {
           html += '<div class="item"><div><p class="lab">' + esc(d.label) + ' <span class="badge ' + d.profil + '">' + nomProfil(d.profil) + "</span></p>" +
-            '<p class="meta">Semaine ' + d.semaine.slice(1) + " · " + (d.date ? moisLabel(d.date) : "") + "</p></div>" +
+            '<p class="meta">Semaine ' + d.semaine.slice(1) + " · " + (d.date ? jourLabel(d.date) : "") + "</p></div>" +
             '<div class="row"><span class="amt">' + eur(d.montant) + '</span><button class="del" data-del="dep" data-id="' + d.id + '">✕</button></div></div>';
         });
         html += "</div></div>";
 
-        html += '<button class="reset" id="reset">Réinitialiser le mois</button>';
+        html += '<button class="reset" id="reset">Effacer les dépenses du mois</button>';
+
+        // Sauvegarde : exporte TOUT l'historique (tous les mois) dans un fichier
+        // JSON, ou restaure une sauvegarde précédente.
+        html += '<div class="card"><h2>Sauvegarde</h2>' +
+          '<p class="sub" style="margin:6px 0 4px">Exporte tes données (tous les mois) dans un fichier à garder en sécurité : iCloud Drive, e-mail… À faire avant d\'effacer le cache Safari ou de changer de téléphone.</p>' +
+          '<div class="btns2">' +
+            '<a class="btn2" id="exp" download="sauvegarde-budget.json" href="#">⬇︎ Exporter une sauvegarde</a>' +
+            '<button class="btn2" id="imp-btn">⬆︎ Importer</button>' +
+            '<input type="file" id="imp-file" accept=".json,application/json" style="display:none">' +
+          "</div></div>";
 
         document.getElementById("app").innerHTML = html;
         updateDerived();
@@ -269,6 +347,7 @@
       // indispensable pour ne pas perdre le focus/clavier pendant la saisie.
       function updateDerived() {
         var c = compute();
+        var M = cur();
         function set(sel, val) { document.querySelectorAll(sel).forEach(function (el) { el.textContent = val; }); }
         set('[data-k="totsal"]', eur(c.tot));
         ["arthur", "elea"].forEach(function (p) {
@@ -285,7 +364,7 @@
         set('[data-k="com-tot"]', eur(c.commune));
         set('[data-k="com-a"]', eur(c.partC("arthur")));
         set('[data-k="com-e"]', eur(c.partC("elea")));
-        state.commune.forEach(function (f) {
+        M.commune.forEach(function (f) {
           var el = document.querySelector('[data-part="' + f.id + '"]');
           if (el) el.textContent = "A " + eur(c.partItem(f, "arthur")) + " · E " + eur(c.partItem(f, "elea"));
         });
@@ -296,17 +375,47 @@
         });
       }
 
-      // Édite un poste (label/montant/mode) dans l'état puis rafraîchit les chiffres.
+      // Édite un poste (label/montant/mode) du mois affiché.
       function majPoste(cle, id, ch, val) {
-        state[cle].forEach(function (f) {
-          if (String(f.id) === String(id)) f[ch] = ch === "montant" ? (+val || 0) : val;
+        cur()[cle].forEach(function (f) {
+          if (String(f.id) === String(id)) f[ch] = ch === "montant" ? parseMontant(val) : val;
         });
       }
 
-      function save() { localStorage.setItem(K2, JSON.stringify(state)); }
+      // Sauvegarde protégée : dans certains environnements (aperçu du canvas,
+      // navigation privée), localStorage n'est pas accessible ; on ignore
+      // l'erreur au lieu de casser toute l'interface (y compris le changement de mois).
+      function save() {
+        try { localStorage.setItem(K3, JSON.stringify(state)); } catch (e) {}
+      }
+
+      // Change de mois. Si le mois demandé n'existe pas encore, il est créé
+      // avec les mêmes charges fixes, personnels, épargne et salaires que le
+      // mois courant, mais avec des dépenses variables vides.
+      function changerMois(delta) {
+        var nouveau = decalerMois(state.courant, delta);
+        if (!state.mois[nouveau]) {
+          var src = cur();
+          state.mois[nouveau] = {
+            revenus: JSON.parse(JSON.stringify(src.revenus)),
+            commune: JSON.parse(JSON.stringify(src.commune)),
+            perso: JSON.parse(JSON.stringify(src.perso)),
+            epargne: JSON.parse(JSON.stringify(src.epargne)),
+            depenses: []
+          };
+        }
+        state.courant = nouveau;
+        save(); render();
+      }
 
       // Attache les listeners après chaque rendu complet.
       function bindInputs() {
+        var M = cur();
+        // Sélectionne tout le contenu d'un champ dès qu'il reçoit le focus :
+        // on peut réécrire directement par-dessus l'ancienne valeur.
+        document.querySelectorAll("input").forEach(function (el) {
+          el.addEventListener("focus", function () { try { el.select(); } catch (err) {} });
+        });
         // Saisie en direct : majPoste + updateDerived, sans re-rendu (focus conservé).
         document.querySelectorAll("[data-cle]").forEach(function (el) {
           el.addEventListener("input", function () {
@@ -314,7 +423,7 @@
             updateDerived(); save();
           });
         });
-        // Les select rejouent un rendu complet (peu importe pour le focus).
+        // Les select rejouent un rendu complet.
         document.querySelectorAll("select[data-cle]").forEach(function (el) {
           el.addEventListener("change", function () {
             majPoste(el.dataset.cle, el.dataset.id, "mode", el.value);
@@ -324,9 +433,15 @@
         // Salaires.
         document.querySelectorAll("[data-sal]").forEach(function (el) {
           el.addEventListener("input", function () {
-            state.revenus[el.dataset.sal] = +el.value || 0;
+            cur().revenus[el.dataset.sal] = parseMontant(el.value);
             updateDerived(); save();
           });
+        });
+        // Navigation entre mois.
+        document.getElementById("m-prec").addEventListener("click", function () { changerMois(-1); });
+        document.getElementById("m-suiv").addEventListener("click", function () { changerMois(1); });
+        document.getElementById("m-courant").addEventListener("change", function (e) {
+          state.courant = e.target.value; save(); render();
         });
         // Ajout / suppression de postes.
         document.querySelectorAll("[data-add]").forEach(function (el) {
@@ -334,16 +449,21 @@
             var item = { id: uid(), label: "Nouveau poste", montant: 0 };
             if (el.dataset.add === "commune") item.mode = "prorata";
             else item.profil = el.dataset.p;
-            state[el.dataset.add].push(item); save(); render();
+            cur()[el.dataset.add].push(item); save(); render();
+            // Focus automatique sur le libellé du nouveau poste, entièrement
+            // sélectionné : il suffit de taper pour remplacer "Nouveau poste".
+            var champ = document.querySelector('[data-cle="' + el.dataset.add + '"][data-id="' + item.id + '"][data-ch="label"]');
+            if (champ) { champ.focus(); try { champ.select(); } catch (err2) {} }
           });
         });
         document.querySelectorAll("[data-del]").forEach(function (el) {
           el.addEventListener("click", function () {
+            var M2 = cur();
             if (el.dataset.del === "dep") {
-              state.depenses = state.depenses.filter(function (d) { return String(d.id) !== String(el.dataset.id); });
+              M2.depenses = M2.depenses.filter(function (d) { return String(d.id) !== String(el.dataset.id); });
             } else {
               var cle = el.dataset.del;
-              state[cle] = state[cle].filter(function (f) { return String(f.id) !== String(el.dataset.id); });
+              M2[cle] = M2[cle].filter(function (f) { return String(f.id) !== String(el.dataset.id); });
             }
             save(); render();
           });
@@ -356,24 +476,52 @@
         document.getElementById("f-montant").addEventListener("keydown", function (e) { if (e.key === "Enter") ajouterDepense(); });
         document.getElementById("f-add").addEventListener("click", ajouterDepense);
         document.getElementById("reset").addEventListener("click", function () {
-          if (confirm("Réinitialiser tout le mois (salaires, postes fixes et dépenses) ?")) {
-            localStorage.removeItem(K2); localStorage.removeItem(K1);
-            state = JSON.parse(JSON.stringify(def)); form = { profil: "arthur", semaine: "S1", label: "", montant: "" };
-            render();
+          if (confirm("Effacer toutes les dépenses variables de " + libMois(state.courant) + " ? Les charges fixes et l'épargne sont conservées.")) {
+            cur().depenses = [];
+            save(); render();
           }
+        });
+        // Export : le lien télécharge l'état complet (tous les mois) au format JSON.
+        document.getElementById("exp").href =
+          "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
+        // Import : lit un fichier de sauvegarde et remplace l'état actuel.
+        document.getElementById("imp-btn").addEventListener("click", function () {
+          document.getElementById("imp-file").click();
+        });
+        document.getElementById("imp-file").addEventListener("change", function (e) {
+          var fichier = e.target.files[0];
+          if (!fichier) return;
+          var lecteur = new FileReader();
+          lecteur.onload = function () {
+            try {
+              var p = JSON.parse(lecteur.result);
+              if (!p || !p.mois || !p.courant) throw new Error("format");
+              if (confirm("Remplacer toutes les données actuelles par cette sauvegarde ?")) {
+                state = p; save(); render();
+              }
+            } catch (err) { alert("Ce fichier n'est pas une sauvegarde valide."); }
+          };
+          lecteur.readAsText(fichier);
         });
       }
 
       function ajouterDepense() {
+        var M = cur();
         var m = parseFloat(String(form.montant).replace(",", "."));
         if (!form.label.trim() || isNaN(m) || m <= 0) return;
         var today = new Date().toISOString().slice(0, 10);
-        state.depenses.unshift({ id: uid(), label: form.label.trim(), montant: m, semaine: form.semaine, date: today, profil: form.profil });
+        M.depenses.unshift({ id: uid(), label: form.label.trim(), montant: m, semaine: form.semaine, date: today, profil: form.profil });
         form.label = ""; form.montant = "";
         save(); render();
       }
 
       render();
+
+      // Enregistre le service worker (fichier sw.js, à déposer sur GitHub à côté
+      // de ce fichier) : il met la page en cache pour qu'elle s'ouvre hors-ligne.
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+      }
     </script>
   </body>
 </html>
